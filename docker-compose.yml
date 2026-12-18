@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_DB: lb, POSTGRES_USER: lb, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-lb}" }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U lb"], interval: 5s, timeout: 3s, retries: 10 }
+  backend1: { build: ./backend-service, environment: { PORT: 8080, LB_REGISTER_URL: "http://lb:8000", LB_SELF_URL: "http://backend1:8080", LB_TOKEN: "${REGISTRY_TOKEN:?set REGISTRY_TOKEN in .env}" } }
+  backend2: { build: ./backend-service, environment: { PORT: 8080, LB_REGISTER_URL: "http://lb:8000", LB_SELF_URL: "http://backend2:8080", LB_TOKEN: "${REGISTRY_TOKEN:?set REGISTRY_TOKEN in .env}" } }
+  backend3: { build: ./backend-service, environment: { PORT: 8080, LB_REGISTER_URL: "http://lb:8000", LB_SELF_URL: "http://backend3:8080", LB_TOKEN: "${REGISTRY_TOKEN:?set REGISTRY_TOKEN in .env}" } }
+  lb:
+    build: ./lb-service
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      backend1: { condition: service_started }
+      backend2: { condition: service_started }
+      backend3: { condition: service_started }
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/lb
+      DB_USER: lb
+      DB_PASS: "${POSTGRES_PASSWORD:-lb}"
+      LB_SECURITY_ADMINPASSWORD: "${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}"
+      LB_SECURITY_JWTSECRET: "${JWT_SECRET:?set JWT_SECRET (>=32 chars) in .env}"
+      LB_REGISTRY_TOKEN: "${REGISTRY_TOKEN:?set REGISTRY_TOKEN in .env}"
+      LB_ADMIN_SEEDSERVERS: http://backend1:8080,http://backend2:8080,http://backend3:8080
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    depends_on: [lb]
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports: ["3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD in .env}"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+
+volumes:
+  pgdata:

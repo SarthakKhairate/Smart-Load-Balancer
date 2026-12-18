@@ -1,0 +1,24 @@
+server.port: 8000
+spring:
+  application.name: lb-service
+  threads.virtual.enabled: true            # Java 21 virtual threads for blocking I/O
+  datasource:
+    url: ${DB_URL:jdbc:h2:file:./data/lb}   # file DB: survives restarts
+    username: ${DB_USER:sa}
+    password: ${DB_PASS:}
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: none                # schema is owned by Flyway
+lb:
+  health: { period-ms: 10000, path: /health, fail-threshold: 3, pass-threshold: 2, timeout-ms: 2000 }
+  proxy: { algorithm: round-robin, connect-timeout-ms: 3000, request-timeout-ms: 30000, expose-served-by: true }
+  logs: { queue-size: 10000, retention-days: 7 }
+  security: { admin-username: admin, token-ttl-minutes: 60 }   # set LB_SECURITY_ADMINPASSWORD and LB_SECURITY_JWTSECRET (>=32 chars) outside local dev
+  resilience: { failure-threshold: 5, cooldown-ms: 30000, rate-limit-per-second: 0, rate-limit-burst: 20 }  # rate limit 0 = off
+  registry: { ttl-ms: 30000, token: "" }   # set a token outside local dev
+  admin:
+    allow-private-addresses: true           # set false in production (blocks SSRF to internal ranges)
+    cors-origin: http://localhost:3000
+    seed-servers: http://localhost:8080,http://localhost:8081,http://localhost:8082
+management.endpoints.web.exposure.include: health,metrics,info,prometheus
+logging.pattern.level: "%5p [%X{requestId:-}]"
